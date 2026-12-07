@@ -1,0 +1,255 @@
+{
+ "ver": "0.2",
+ "atlas": "atlas.png",
+ "scale": 2,
+ "hitColor": "#ffd6de",
+ "frames": {
+  "boss_0": {
+   "x": 0,
+   "y": 0,
+   "w": 256,
+   "h": 256
+  },
+  "boss_1": {
+   "x": 256,
+   "y": 0,
+   "w": 256,
+   "h": 256
+  },
+  "boss_s0": {
+   "x": 512,
+   "y": 0,
+   "w": 256,
+   "h": 256
+  },
+  "boss_s1": {
+   "x": 768,
+   "y": 0,
+   "w": 256,
+   "h": 256
+  },
+  "boss_swamp_0": {
+   "x": 0,
+   "y": 256,
+   "w": 256,
+   "h": 256
+  },
+  "boss_swamp_1": {
+   "x": 256,
+   "y": 256,
+   "w": 256,
+   "h": 256
+  },
+  "boss_swamp_s0": {
+   "x": 512,
+   "y": 256,
+   "w": 256,
+   "h": 256
+  },
+  "boss_swamp_s1": {
+   "x": 768,
+   "y": 256,
+   "w": 256,
+   "h": 256
+  },
+  "moth_0": {
+   "x": 0,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "moth_1": {
+   "x": 96,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "gnat_0": {
+   "x": 192,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "gnat_1": {
+   "x": 288,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "beetle_0": {
+   "x": 384,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "beetle_1": {
+   "x": 480,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "longleg_0": {
+   "x": 576,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "longleg_1": {
+   "x": 672,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "owl_0": {
+   "x": 768,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "owl_1": {
+   "x": 864,
+   "y": 512,
+   "w": 96,
+   "h": 96
+  },
+  "hawk_0": {
+   "x": 0,
+   "y": 608,
+   "w": 96,
+   "h": 96
+  },
+  "hawk_1": {
+   "x": 96,
+   "y": 608,
+   "w": 96,
+   "h": 96
+  },
+  "firefly_0": {
+   "x": 0,
+   "y": 704,
+   "w": 64,
+   "h": 64
+  },
+  "firefly_1": {
+   "x": 64,
+   "y": 704,
+   "w": 64,
+   "h": 64
+  },
+  "sat_0": {
+   "x": 128,
+   "y": 704,
+   "w": 16,
+   "h": 16
+  }
+ },
+ "anims": {
+  "moth": {
+   "frames": [
+    "moth_0",
+    "moth_1"
+   ],
+   "fps": 6,
+   "facing": "mirror",
+   "r": 10
+  },
+  "beetle": {
+   "frames": [
+    "beetle_0",
+    "beetle_1"
+   ],
+   "fps": 6,
+   "facing": "mirror",
+   "r": 15
+  },
+  "longleg": {
+   "frames": [
+    "longleg_0",
+    "longleg_1"
+   ],
+   "fps": 6,
+   "facing": "mirror",
+   "r": 10
+  },
+  "owl": {
+   "frames": [
+    "owl_0",
+    "owl_1"
+   ],
+   "fps": 6,
+   "facing": "mirror",
+   "r": 15
+  },
+  "gnat": {
+   "frames": [
+    "gnat_0",
+    "gnat_1"
+   ],
+   "fps": 10,
+   "facing": "rotate",
+   "r": 6
+  },
+  "hawk": {
+   "frames": [
+    "hawk_0",
+    "hawk_1"
+   ],
+   "fps": 8,
+   "facing": "rotate",
+   "r": 10
+  },
+  "boss": {
+   "frames": [
+    "boss_0",
+    "boss_1"
+   ],
+   "fps": 2,
+   "facing": "mirror",
+   "r": 40
+  },
+  "boss_split": {
+   "frames": [
+    "boss_s0",
+    "boss_s1"
+   ],
+   "fps": 2,
+   "facing": "mirror",
+   "r": 40
+  },
+  "boss_swamp": {
+   "frames": [
+    "boss_swamp_0",
+    "boss_swamp_1"
+   ],
+   "fps": 2,
+   "facing": "mirror",
+   "r": 40
+  },
+  "boss_swamp_split": {
+   "frames": [
+    "boss_swamp_s0",
+    "boss_swamp_s1"
+   ],
+   "fps": 2,
+   "facing": "mirror",
+   "r": 40
+  },
+  "firefly": {
+   "frames": [
+    "firefly_0",
+    "firefly_1"
+   ],
+   "fps": 8,
+   "facing": "mirror",
+   "r": 8
+  },
+  "sat": {
+   "frames": [
+    "sat_0"
+   ],
+   "fps": 1,
+   "facing": "none",
+   "r": 4
+  }
+ }
+}

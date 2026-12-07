@@ -1,0 +1,51 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Светлячок — анкета плейтеста</title>
+<style>
+:root{--bg:#f3f1ea;--fg:#1d1d1b;--card:#fff;--mut:#6b6b66;--line:#d8d4c8;--acc:#b8782f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14151a;--fg:#e8e6df;--card:#1c1e26;--mut:#9a9aa6;--line:#2c2f3a;--acc:#e0b070}}
+:root[data-theme="dark"]{--bg:#14151a;--fg:#e8e6df;--card:#1c1e26;--mut:#9a9aa6;--line:#2c2f3a;--acc:#e0b070}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}h1{font:600 22px Georgia,serif;margin:8px 0}h2{font-size:15px;margin:0 0 8px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}.m{color:var(--mut);font-size:13px}
+label.q{display:block;font-weight:600;margin:12px 0 6px}.sc{display:flex;gap:6px;flex-wrap:wrap}.sc label{flex:1;min-width:46px}
+.sc input{position:absolute;opacity:0}.sc span{display:block;text-align:center;padding:10px 0;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.sc input:checked+span{background:var(--acc);color:#111;border-color:var(--acc)}select,textarea,input[type=text]{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+textarea{min-height:80px}button{padding:12px 16px;border:0;border-radius:10px;background:var(--acc);color:#111;font:600 15px system-ui;cursor:pointer;margin:4px 6px 4px 0}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:220px;overflow:auto;background:var(--bg);padding:10px;border-radius:8px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+</style></head><body><main>
+<h1>Светлячок — анкета после игры</h1>
+<p class="m">Сыграй 2–3 забега (кнопка «Заново» — касание после экрана «Свет погас»), потом ответь на вопросы. Займёт 3 минуты. Анкета ничего не отправляет: в конце скопируй текст и пришли его.</p>
+<div class="c"><h2>Твои забеги</h2><div id="runs" class="m">Забеги подгружаются, если игра и анкета открыты с одного адреса. Если пусто — ничего страшного, ответь на вопросы ниже.</div></div>
+<div class="c" id="f"></div>
+<div class="c"><button id="b1">Собрать отчёт</button><button id="b2">Скопировать</button><button id="b3">Скачать .json</button><pre id="out" hidden></pre></div>
+</main><script>
+const Q=[
+ ['id','text','Как тебя называть в отчёте (имя или номер)?'],
+ ['exp','sel','Как часто играешь в игры такого типа (Vampire Survivors и похожие)?',['никогда','редко','регулярно']],
+ ['ctrl','sc','Управление понятно с первых секунд? (1 — нет, 5 — да)'],
+ ['thr','sel','Когда впервые стало страшно/тревожно?',['0:00–0:30','0:30–1:00','1:00–1:30','1:30–2:00','не стало']],
+ ['dir','sc','Понятно ли за секунду, откуда давят враги? (1–5)'],
+ ['types','sel','Различал ли ты разные виды врагов?',['да, все','частично','нет, все одинаковые']],
+ ['pick','sc','Выбор улучшений менял игру? (1 — нет, 5 — очень)'],
+ ['death','sel','Из-за чего проиграл (если проиграл)?',['не проиграл','слишком много врагов сразу','не видел, откуда бьют','не понял, что делать','управление','босс','другое']],
+ ['mood','sel','Настроение игры (тёмный лес, тёплый свет, лёгкая грусть) — чувствуется?',['да','немного','нет']],
+ ['sound','sel','Звук и музыка',['не слышал','нравились','мешали','слишком тихо','слишком громко']],
+ ['again','sc','Хочется сыграть ещё раз? (1–5)'],
+ ['like','area','Что понравилось больше всего?'],['dislike','area','Что раздражало или было непонятно?'],['bug','area','Что сломалось (где, когда)?']];
+const f=document.getElementById('f');
+Q.forEach(([k,t,l,o])=>{let h=`<label class="q" for="${k}">${l}</label>`;
+ if(t==='text')h+=`<input type="text" id="${k}">`;
+ if(t==='area')h+=`<textarea id="${k}"></textarea>`;
+ if(t==='sel')h+=`<select id="${k}"><option value="">—</option>${o.map(x=>`<option>${x}</option>`).join('')}</select>`;
+ if(t==='sc')h+=`<div class="sc">${[1,2,3,4,5].map(n=>`<label><input type="radio" name="${k}" value="${n}"><span>${n}</span></label>`).join('')}</div>`;
+ f.insertAdjacentHTML('beforeend',h)});
+let runs=[];try{runs=JSON.parse(localStorage.getItem('svet_runs')||'[]')}catch(e){}
+if(runs.length)document.getElementById('runs').innerHTML='<table><tr><th>Итог</th><th>Время</th><th>Ур.</th><th>Убито</th><th>Локация</th></tr>'+runs.slice(-8).map(r=>`<tr><td>${r.result==='win'?'победа':'поражение'}</td><td>${r.t} с</td><td>${r.lvl}</td><td>${r.kills}</td><td>${r.loc}</td></tr>`).join('')+'</table>';
+const val=k=>{const e=document.getElementById(k);if(e)return e.value;const r=document.querySelector(`input[name=${k}]:checked`);return r?+r.value:null};
+let txt='';
+document.getElementById('b1').onclick=()=>{const o={form:'svetlyachok-playtest-v1',at:new Date().toISOString(),device:{ua:navigator.userAgent,screen:innerWidth+'x'+innerHeight,touch:'ontouchstart' in window},answers:{},runs:runs.slice(-10)};
+ Q.forEach(([k])=>o.answers[k]=val(k));txt=JSON.stringify(o,null,1);const p=document.getElementById('out');p.hidden=false;p.textContent=txt};
+document.getElementById('b2').onclick=async()=>{if(!txt)document.getElementById('b1').click();try{await navigator.clipboard.writeText(txt);alert('Скопировано')}catch(e){alert('Не удалось скопировать — выдели текст ниже вручную')}};
+document.getElementById('b3').onclick=()=>{if(!txt)document.getElementById('b1').click();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download='playtest-'+(val('id')||'tester')+'.json';a.click()};
+</script></body></html>
