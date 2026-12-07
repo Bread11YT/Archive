@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Светлячок — движок v0.1 (роль 5)</title>
+<style>
+:root{--bg:#f3f1ea;--fg:#1d1d1b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14151a;--fg:#e8e6df}}
+:root[data-theme="dark"]{--bg:#14151a;--fg:#e8e6df}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+canvas{background:#0b0c12;max-width:100%;height:auto;touch-action:none;border-radius:8px;margin-top:8px}
+p{margin:8px 12px;font-size:14px;text-align:center}
+</style></head><body>
+<canvas id="c" width="800" height="500"></canvas>
+<p>WASD / стрелки / касание — движение. Выбор улучшения: клик или 1–3. Данные — в блоке DATA (CFG, ENEMIES, WEAPONS, PASSIVES). Сид для повтора забега: ?seed=123</p>
+<script>
+'use strict';
+/* ================= DATA: всё, что трогает баланс и контент ================= */
+const CFG={ // v0.2 — предложение роли 4, ждёт утверждения роли 1
+  ver:'0.2', step:1/120, winTime:120, restartDelay:1,
+  playerHp:100, playerSpeed:150, pickupRadius:50, contactRadius:14, gemPull:260, gemTake:10,
+  bulletRadius:12, bulletLife:1.2, bulletSpeed:380,
+  enemyHp:22, hpGrowthPer10s:0.94, enemySpeed:55, contactDamagePerSec:20, spawnMargin:30,
+  spawnCurve:[[0,1.05],[30,1.2],[60,2.3],[90,3.2],[110,1.8],[120,.4]], // врагов в секунду
+  xpPerGem:5, xpToLevel:15, xpLevelGrowth:1.54,
+  choices:3,firstPickWeapons:3, weaponSlots:3, passiveSlots:4, minCooldown:0.37, healAmount:30, healFrac:0.6, healWeight:3, ownedWeight:3,
+  rarity:[{upTo:3,spark:.7,fire:.3},{upTo:6,spark:.55,fire:.45},{upTo:99,spark:.45,fire:.55}] // по номеру выбора
+};
+const ENEMIES={ // множители к CFG; новый тип = новая строка
+  moth:{hp:1,speed:1,dmg:1,r:10,color:'#c0506a',from:0,weight:1}
+};
+const pc=v=>Math.round(v*100);
+const WEAPONS={
+  beam:{name:'Луч',rar:'spark',kind:'proj',cd:[.6,.6,.6],dmg:[10,10,10],targets:[1,2,2],pierce:[0,0,1],
+    d:['Стреляет в ближайшего врага','Второй снаряд — в следующего','Снаряды пробивают 1 врага']},
+  swarm:{name:'Рой',rar:'fire',kind:'orbit',n:[2,3,4],dmg:[11,14,18],tick:.5,orbit:46,spin:3,hit:10,
+    d:['2 спутника кружат вокруг','3 спутника, урон 8','4 спутника, урон 10']},
+  flash:{name:'Вспышка',rar:'fire',kind:'pulse',cd:[4.5,4,3.5],dmg:[20,26,32],radius:[90,110,130],knock:40,
+    d:['Импульс раз в 5 с, урон 15','Раз в 4,5 с, урон 20, радиус 110','Раз в 4 с, урон 25, радиус 130']}
+};
+WEAPONS.trail={name:'Шлейф',rar:'fire',kind:'trail',life:[2.5,3,3.5],dps:[12,18,24],width:14,
+  d:['След живёт 2,5 с, 8 урона/с','След 3 с, 12 урона/с','След 3,5 с, 16 урона/с']};
+const EVOS={ // Заря: условие = оружие ур. 3 + пассив любого уровня
+  comet:{name:'Комета',base:'beam',need:'bright',d:['Снаряды летят сквозь всех, каждый 3-й — комета ×2 со взрывом']},
+  round:{name:'Хоровод',base:'swarm',need:'wings',n:6,spd:1.8,mul:1.5,d:['6 спутников; в движении кружат быстрее и бьют на 50% сильнее']},
+  dawn:{name:'Малый рассвет',base:'flash',need:'circle',life:3,radius:110,slow:.5,d:['Вспышка оставляет кольцо света на 3 с: враги внутри вдвое медленнее']},
+  milky:{name:'Млечный путь',base:'trail',need:'magnet',life:6,wmul:2,d:['След живёт 6 с, вдвое шире; кристаллы на нём сами летят к игроку']}
+};
+const PASSIVES={ // v[l-1] — значение на уровне l
+  bright:{name:'Яркий свет',rar:'spark',v:[.25,.5,.75],f:v=>`Урон +${pc(v)}%`},
+  wings:{name:'Быстрые крылья',rar:'spark',v:[.12,.24,.36],f:v=>`Скорость +${pc(v)}%`},
+  rate:{name:'Частый огонь',rar:'spark',v:[.15,.28,.39],f:v=>`Перезарядка −${pc(v)}%`},
+  magnet:{name:'Магнит',rar:'spark',v:[.3,.6,.9],f:v=>`Радиус сбора +${pc(v)}%`},
+  heart:{name:'Тёплое сердце',rar:'spark',v:[15,30,45],f:v=>`Макс. HP +${v}`},
+  cloak:{name:'Плащ из пыльцы',rar:'spark',v:[.1,.2,.3],f:v=>`Урон от касаний −${pc(v)}%`},
+  dew:{name:'Рассветная роса',rar:'fire',v:[[5,1],[4,1.5],[3,2]],f:v=>`Через ${v[0]} с без урона лечит ${v[1]} HP/с`},
+  circle:{name:'Тёплый круг',rar:'fire',v:[.1,.18,.25],radius:140,f:v=>`Враги в свете медленнее на ${pc(v)}%`},
+  dust:{name:'Звёздная пыль',rar:'fire',v:[.2,.4],f:v=>`Кристалл даёт опыта +${pc(v)}%`}
+};
+for(const p of Object.values(PASSIVES))p.d=p.v.map(p.f);
+const ITEMS={};
+function buildItems(){for(const k in ITEMS)delete ITEMS[k];
+  for(const[k,v]of Object.entries(WEAPONS))ITEMS[k]={...v,id:k,type:'w',max:3};
+  for(const[k,v]of Object.entries(PASSIVES))ITEMS[k]={...v,id:k,type:'p',max:v.v.length};
+  for(const[k,v]of Object.entries(EVOS))ITEMS[k]={...v,id:k,type:'e',rar:'dawn',max:1};
+  ITEMS.heal={id:'heal',type:'h',name:'Глоток росы',rar:'spark',max:1,d:['+'+CFG.healAmount+' HP']};}
+buildItems();
+const RCOL={spark:'#d8cfa0',fire:'#ff9f43',dawn:'#ffe9a8'};
+
+/* ================= ядро: ГСЧ, кривая, пул, сетка ================= */
+function mulberry32(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function curveAt(c,t){if(t<=c[0][0])return c[0][1];for(let i=1;i<c.length;i++)if(t<=c[i][0]){const a=c[i-1],b=c[i];return a[1]+(b[1]-a[1])*(t-a[0])/(b[0]-a[0])}return c[c.length-1][1]}
+class Pool{constructor(make,n){this.a=Array.from({length:n},make);this.n=0}
+  add(){return this.n<this.a.length?this.a[this.n++]:null}
+  free(i){const a=this.a,t=a[i];a[i]=a[--this.n];a[this.n]=t}}
+const cv=document.getElementById('c'),g=cv.getContext('2d'),W=cv.width,H=cv.height;
+const E=new Pool(()=>({x:0,y:0,hp:0,k:'moth',swT:0,trT:0}),400);
+const B=new Pool(()=>({x:0,y:0,vx:0,vy:0,life:0,dmg:0,pierce:0,seen:[],big:0}),300);
+const TR=new Pool(()=>({x:0,y:0,life:0}),200);
+const G=new Pool(()=>({x:0,y:0}),800);
+const GC=40,OFF=64,GX=Math.ceil((W+2*OFF)/GC),GY=Math.ceil((H+2*OFF)/GC),head=new Int32Array(GX*GY),nxt=new Int32Array(E.a.length);
+const cl=(v,a,b)=>v<a?a:v>b?b:v;
+function gridBuild(){head.fill(-1);for(let i=0;i<E.n;i++){const e=E.a[i],c=cl((e.y+OFF)/GC|0,0,GY-1)*GX+cl((e.x+OFF)/GC|0,0,GX-1);nxt[i]=head[c];head[c]=i}}
+function near(x,y,r,fn){ // fn(e) вернёт true — остановить обход
+  const x0=cl((x-r+OFF)/GC|0,0,GX-1),x1=cl((x+r+OFF)/GC|0,0,GX-1),y0=cl((y-r+OFF)/GC|0,0,GY-1),y1=cl((y+r+OFF)/GC|0,0,GY-1),r2=r*r;
+  for(let cy=y0;cy<=y1;cy++)for(let cx=x0;cx<=x1;cx++)for(let i=head[cy*GX+cx];i>=0;i=nxt[i]){
+    const e=E.a[i],dx=e.x-x,dy=e.y-y;if(e.hp>0&&dx*dx+dy*dy<r2&&fn(e))return}}
+
+/* ================= состояние ================= */
+let S,rnd,keys={},ptr=null;
+let seedQ=new URLSearchParams(location.search).get('seed');
+const lv=id=>S.own[id]||0, pv=id=>lv(id)?PASSIVES[id].v[lv(id)-1]:0;
+function recompute(){
+  S.dmgMul=1+pv('bright');S.spd=CFG.playerSpeed*(1+pv('wings'));S.rateMul=1-pv('rate');
+  S.pr=CFG.pickupRadius*(1+pv('magnet'));S.maxHp=CFG.playerHp+pv('heart');S.cloak=pv('cloak');
+  S.slow=pv('circle');S.dust=pv('dust');S.dew=lv('dew')?PASSIVES.dew.v[lv('dew')-1]:null;}
+function reset(){
+  rnd=mulberry32(seedQ!==null?+seedQ:(Math.random()*4294967296)>>>0);E.n=B.n=G.n=TR.n=0;
+  S={t:0,hp:CFG.playerHp,x:W/2,y:H/2,xp:0,need:CFG.xpToLevel,lvl:1,acc:0,state:'play',choices:[],own:{beam:1},
+     cd:{beam:0,flash:null},evo:{},rings:[],trT:0,shots:0,orbA:0,quiet:0,endWait:0,fl:null,kills:0};
+  recompute();S.maxHp=CFG.playerHp;}
+const cdOf=(arr,l)=>Math.max(CFG.minCooldown,arr[l-1]*S.rateMul);
+
+/* ================= карточки улучшений ================= */
+function wsample(arr,k,wf){const a=arr.slice(),w=a.map(wf),out=[];
+  while(out.length<k&&a.length){let s=w.reduce((x,y)=>x+y,0),r=rnd()*s,i=0;for(;i<a.length-1;i++){r-=w[i];if(r<=0)break}
+    out.push(a[i]);a.splice(i,1);w.splice(i,1)}return out}
+function offer(){
+  const n=S.lvl-1,own=Object.keys(S.own).map(k=>ITEMS[k]),nw=own.filter(i=>i.type==='w').length,np=own.filter(i=>i.type==='p').length;
+  const lowHp=S.hp<=S.maxHp*CFG.healFrac;
+  const pool=Object.values(ITEMS).filter(it=>{if(it.type==='e')return false;const l=lv(it.id);
+    if(it.type==='h')return lowHp;if(l>=it.max)return false;
+    if(!l)return it.type==='w'?nw<CFG.weaponSlots:np<CFG.passiveSlots;return true});
+  const rar=CFG.rarity.find(r=>n<=r.upTo);
+  const wf=it=>rar[it.rar]*(lv(it.id)?CFG.ownedWeight:1)*(it.type==='h'?CFG.healWeight:1);
+  let ch;
+  if(n===1){const nwp=pool.filter(i=>i.type==='w'&&!lv(i.id)),first=wsample(nwp,CFG.firstPickWeapons,wf);
+    ch=first.concat(wsample(pool.filter(i=>i.type==='p'&&!first.includes(i)),CFG.choices-first.length,wf));}
+  else ch=wsample(pool,CFG.choices,wf);
+  const evs=Object.values(ITEMS).filter(it=>it.type==='e'&&lv(it.base)===3&&lv(it.need)>0&&!S.evo[it.base]);
+  if(evs.length)ch=[evs[0]].concat(ch.filter(i=>i!==evs[0]).slice(0,CFG.choices-1)); // эволюция гарантирована
+  return ch.length?ch:[ITEMS.heal]; // пустой пул → Глоток росы без условия
+}
+function apply(it){
+  if(it.type==='e'){S.evo[it.base]=it.id;return}
+  if(it.type==='h'){S.hp=Math.min(S.maxHp,S.hp+CFG.healAmount);return}
+  const old=S.maxHp;S.own[it.id]=lv(it.id)+1;recompute();S.hp+=Math.max(0,S.maxHp-old);
+  if(it.id==='flash'&&S.own.flash===1)S.cd.flash=null;}
+function levelUp(){S.lvl++;S.xp-=S.need;S.need=Math.round(S.need*CFG.xpLevelGrowth);S.choices=offer();S.state='pick'}
+function pick(i){if(S.state!=='pick'||!S.choices[i])return;apply(S.choices[i]);S.state='play';if(S.xp>=S.need)levelUp()}
+
+/* ================= симуляция (фиксированный шаг) ================= */
+function spawn(){const e=E.add();if(!e)return;
+  const el=Object.entries(ENEMIES).filter(([,T])=>T.from<=S.t),tot=el.reduce((s,[,T])=>s+T.weight,0);let r=rnd()*tot,k=el[0][0];
+  for(const[n,T]of el){r-=T.weight;if(r<=0){k=n;break}}
+  const m=CFG.spawnMargin,p=rnd()*2*(W+H);let x,y;
+  if(p<W){x=p;y=-m}else if(p<W+H){x=W+m;y=p-W}else if(p<2*W+H){x=p-W-H;y=H+m}else{x=-m;y=p-2*W-H}
+  e.x=x;e.y=y;e.k=k;e.swT=0;e.trT=0;e.hp=(CFG.enemyHp+S.t/10*CFG.hpGrowthPer10s)*ENEMIES[k].hp;}
+const onScr=e=>e.x>=0&&e.x<=W&&e.y>=0&&e.y<=H;
+function nearest(skip){let b=null,bd=1e18;for(let i=0;i<E.n;i++){const e=E.a[i];if(e.hp<=0||!onScr(e)||skip.includes(e))continue;
+  const d=(e.x-S.x)**2+(e.y-S.y)**2;if(d<bd){bd=d;b=e}}return b}
+let hitB=null;const hitFn=e=>{if(hitB.seen.includes(e))return false;e.hp-=hitB.dmg;if(hitB.big){const b=hitB;near(e.x,e.y,40,x=>{if(x!==e)x.hp-=b.dmg*.35;return false})}if(hitB.pierce>0){hitB.pierce--;hitB.seen.push(e)}else hitB.life=0;return true};
+const trailNear=c=>{const r=WEAPONS.trail.width*EVOS.milky.wmul;for(let i=0;i<TR.n;i++){const p=TR.a[i];if((p.x-c.x)**2+(p.y-c.y)**2<r*r)return true}return false};
+const satPos=(i,n)=>{const a=S.orbA+i*6.2832/n,o=WEAPONS.swarm.orbit;return[S.x+Math.cos(a)*o,S.y+Math.sin(a)*o]};
+function update(d){
+  if(S.state!=='play')return;
+  S.t+=d;
+  // движение игрока (физические коды клавиш: работает на любой раскладке)
+  let dx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),dy=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
+  if(ptr){dx=ptr.x-S.x;dy=ptr.y-S.y;if(Math.hypot(dx,dy)<8)dx=dy=0}
+  const m=Math.hypot(dx,dy);
+  if(m>0){S.x=cl(S.x+dx/m*S.spd*d,10,W-10);S.y=cl(S.y+dy/m*S.spd*d,10,H-10)}
+  // спавн: накопитель по времени, не зависит от кадров
+  S.acc+=curveAt(CFG.spawnCurve,S.t)*d;while(S.acc>=1){S.acc-=1;spawn()}
+  gridBuild();
+  const dm=S.dmgMul;
+  // Луч
+  let l=lv('beam');S.cd.beam-=d;
+  if(l&&S.cd.beam<=0){const W1=WEAPONS.beam,used=[],big=S.evo.beam&&S.shots++%3===2;
+    for(let k=0;k<W1.targets[l-1];k++){const t=nearest(used);if(!t)break;used.push(t);const b=B.add();if(!b)break;
+      const a=Math.atan2(t.y-S.y,t.x-S.x);b.x=S.x;b.y=S.y;b.vx=Math.cos(a)*CFG.bulletSpeed;b.vy=Math.sin(a)*CFG.bulletSpeed;
+      b.life=CFG.bulletLife;b.dmg=W1.dmg[l-1]*dm*(big?1.5:1);b.pierce=S.evo.beam?2:W1.pierce[l-1];b.seen.length=0;b.big=big?1:0}
+    if(used.length)S.cd.beam=cdOf(W1.cd,l)}
+  // Рой
+  l=lv('swarm');
+  if(l){const W2=WEAPONS.swarm,R=S.evo.swarm?EVOS.round:null,n=R?R.n:W2.n[l-1];S.orbA+=W2.spin*(R&&m>0?R.spd:1)*d;
+    for(let i=0;i<n;i++){const[px,py]=satPos(i,n);
+      near(px,py,W2.hit+10,e=>{if(S.t>=e.swT){e.hp-=W2.dmg[l-1]*dm*(R?R.mul:1);e.swT=S.t+W2.tick}return false})}}
+  // Вспышка
+  l=lv('flash');
+  if(l){const W3=WEAPONS.flash;if(S.cd.flash===null)S.cd.flash=cdOf(W3.cd,l);S.cd.flash-=d;
+    if(S.cd.flash<=0){const r=W3.radius[l-1];
+      near(S.x,S.y,r,e=>{e.hp-=W3.dmg[l-1]*dm;const q=Math.hypot(e.x-S.x,e.y-S.y)||1;e.x+=(e.x-S.x)/q*W3.knock;e.y+=(e.y-S.y)/q*W3.knock;return false});
+      S.fl={r,t:.25};if(S.evo.flash)S.rings.push({x:S.x,y:S.y,t:EVOS.dawn.life,r2:EVOS.dawn.radius**2});S.cd.flash=cdOf(W3.cd,l)}}
+  // Шлейф
+  l=lv('trail');S.trT-=d;
+  if(l){const W4=WEAPONS.trail,ml=S.evo.trail;
+    if(S.trT<=0){const p=TR.add();if(p){p.x=S.x;p.y=S.y;p.life=ml?EVOS.milky.life:W4.life[l-1]}S.trT=.1}
+    const wd=W4.width*(ml?EVOS.milky.wmul:1);
+    for(let i=0;i<TR.n;i++){const p=TR.a[i];near(p.x,p.y,wd,e=>{if(S.t>=e.trT){e.hp-=W4.dps[l-1]*.25*dm;e.trT=S.t+.25}return false})}}
+  for(let i=TR.n-1;i>=0;i--)if((TR.a[i].life-=d)<=0)TR.free(i);
+  for(let i=S.rings.length-1;i>=0;i--)if((S.rings[i].t-=d)<=0)S.rings.splice(i,1);
+  // снаряды
+  for(let i=B.n-1;i>=0;i--){const b=B.a[i];b.x+=b.vx*d;b.y+=b.vy*d;b.life-=d;
+    if(b.life>0){hitB=b;near(b.x,b.y,CFG.bulletRadius,hitFn)}
+    if(b.life<=0)B.free(i)}
+  // враги: движение и касание
+  let touch=0;const cr=CFG.contactRadius,circ=PASSIVES.circle.radius;
+  for(let i=0;i<E.n;i++){const e=E.a[i],T=ENEMIES[e.k],ex=S.x-e.x,ey=S.y-e.y,q=Math.hypot(ex,ey)||1;
+    let sm=S.slow&&q<circ?1-S.slow:1;for(let r=0;r<S.rings.length;r++){const rg=S.rings[r];if((e.x-rg.x)**2+(e.y-rg.y)**2<rg.r2){sm*=EVOS.dawn.slow;break}}const sp=CFG.enemySpeed*T.speed*sm;
+    e.x+=ex/q*sp*d;e.y+=ey/q*sp*d;if(e.hp>0&&q<cr)touch+=T.dmg}
+  if(touch){S.hp-=touch*CFG.contactDamagePerSec*(1-S.cloak)*d;S.quiet=0}else S.quiet+=d;
+  if(S.dew&&S.quiet>=S.dew[0])S.hp=Math.min(S.maxHp,S.hp+S.dew[1]*d);
+  // смерть врагов → кристаллы
+  for(let i=E.n-1;i>=0;i--){const e=E.a[i];if(e.hp<=0){const gm=G.add();if(gm){gm.x=e.x;gm.y=e.y}S.kills++;E.free(i)}}
+  // кристаллы
+  for(let i=G.n-1;i>=0;i--){const c=G.a[i],q=Math.hypot(c.x-S.x,c.y-S.y);
+    if((q<S.pr||(S.evo.trail&&trailNear(c)))&&q>0){c.x+=(S.x-c.x)/q*CFG.gemPull*d;c.y+=(S.y-c.y)/q*CFG.gemPull*d}
+    if(q<CFG.gemTake){S.xp+=CFG.xpPerGem*(1+S.dust);G.free(i)}}
+  if(S.fl&&(S.fl.t-=d)<=0)S.fl=null;
+  if(S.xp>=S.need)levelUp();
+  if(S.hp<=0)S.state='lose';else if(S.t>=CFG.winTime)S.state='win';
+}
+
+/* ================= отрисовка ================= */
+const cardRect=i=>[W/2-180,160+i*72,360,62];
+function draw(){
+  g.clearRect(0,0,W,H);
+  const gr=g.createRadialGradient(S.x,S.y,10,S.x,S.y,200);gr.addColorStop(0,'rgba(255,220,120,.25)');gr.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=gr;g.fillRect(0,0,W,H);
+  if(S.slow){g.strokeStyle='rgba(255,220,120,.12)';g.beginPath();g.arc(S.x,S.y,PASSIVES.circle.radius,0,7);g.stroke()}
+  g.fillStyle='rgba(255,230,150,.25)';for(let i=0;i<TR.n;i++){const p=TR.a[i];g.beginPath();g.arc(p.x,p.y,WEAPONS.trail.width*(S.evo.trail?2:1)*.6,0,7);g.fill()}
+  for(const r of S.rings){g.strokeStyle='rgba(255,230,150,.35)';g.beginPath();g.arc(r.x,r.y,Math.sqrt(r.r2),0,7);g.stroke()}
+  if(S.fl){g.strokeStyle=`rgba(255,240,180,${S.fl.t*3})`;g.lineWidth=3;g.beginPath();g.arc(S.x,S.y,S.fl.r*(1.25-S.fl.t),0,7);g.stroke();g.lineWidth=1}
+  g.fillStyle='#6fe3ff';for(let i=0;i<G.n;i++){const c=G.a[i];g.fillRect(c.x-3,c.y-3,6,6)}
+  g.fillStyle='#ffd966';for(let i=0;i<B.n;i++){const b=B.a[i];g.beginPath();g.arc(b.x,b.y,4,0,7);g.fill()}
+  for(let i=0;i<E.n;i++){const e=E.a[i],T=ENEMIES[e.k];g.fillStyle=T.color;g.beginPath();g.arc(e.x,e.y,T.r,0,7);g.fill()}
+  if(lv('swarm')){g.fillStyle='#ffe9a8';const n=S.evo.swarm?EVOS.round.n:WEAPONS.swarm.n[lv('swarm')-1];for(let i=0;i<n;i++){const[px,py]=satPos(i,n);g.beginPath();g.arc(px,py,5,0,7);g.fill()}}
+  g.fillStyle='#fff3b0';g.beginPath();g.arc(S.x,S.y,8,0,7);g.fill();
+  g.fillStyle='#333';g.fillRect(10,10,200,10);g.fillStyle='#e0525e';g.fillRect(10,10,200*Math.max(0,S.hp)/S.maxHp,10);
+  g.fillStyle='#333';g.fillRect(10,24,200,6);g.fillStyle='#6fe3ff';g.fillRect(10,24,200*Math.min(1,S.xp/S.need),6);
+  g.fillStyle='#fff';g.font='14px system-ui';g.fillText('Ур. '+S.lvl+'   Время: '+Math.floor(S.t)+' / '+CFG.winTime,10,48);
+  g.font='12px system-ui';g.fillStyle='#bbb';
+  g.fillText(Object.keys(S.own).map(k=>(S.evo[k]?ITEMS[S.evo[k]].name:ITEMS[k].name)+' '+S.own[k]).join(' · '),10,H-10);
+  if(S.state!=='play'){g.fillStyle='rgba(0,0,0,.7)';g.fillRect(0,0,W,H);g.textAlign='center';g.fillStyle='#fff';g.font='22px system-ui';
+    if(S.state==='pick'){g.fillText('Уровень! Выбери улучшение',W/2,130);
+      S.choices.forEach((c,i)=>{const[x,y,w,h]=cardRect(i),l=lv(c.id);
+        g.fillStyle='#2a2d3a';g.fillRect(x,y,w,h);g.strokeStyle=RCOL[c.rar];g.strokeRect(x+.5,y+.5,w-1,h-1);
+        g.fillStyle='#fff';g.font='16px system-ui';g.fillText((i+1)+'. '+c.name+(c.type==='h'?'':c.type==='e'?'   Заря':'   Ур. '+l+' → '+(l+1)),W/2,y+26);
+        g.fillStyle='#bbb';g.font='13px system-ui';g.fillText(c.type==='h'||c.type==='e'?c.d[0]:c.d[l],W/2,y+48)})}
+    else{g.fillText(S.state==='win'?'Победа! Рассвет наступил.':'Свет погас.',W/2,230);g.font='16px system-ui';
+      if(S.endWait>=CFG.restartDelay)g.fillText('Нажми, чтобы начать заново',W/2,265)}
+    g.textAlign='left'}
+}
+
+/* ================= ввод и цикл ================= */
+let last=0,acc=0;
+function loop(ts){const f=Math.min(.1,(ts-last)/1000||0);last=ts;acc+=f;
+  if(S.state==='win'||S.state==='lose')S.endWait+=f;
+  while(acc>=CFG.step){update(CFG.step);acc-=CFG.step}draw();requestAnimationFrame(loop)}
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+cv.addEventListener('pointerdown',e=>{const p=pos(e);
+  if(S.state==='pick'){S.choices.forEach((c,i)=>{const[x,y,w,h]=cardRect(i);if(p.x>x&&p.x<x+w&&p.y>y&&p.y<y+h)pick(i)});return}
+  if(S.state!=='play'){if(S.endWait>=CFG.restartDelay)reset();return}
+  ptr=p});
+cv.addEventListener('pointermove',e=>{if(ptr)ptr=pos(e)});
+addEventListener('pointerup',()=>ptr=null);
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code.startsWith('Arrow'))e.preventDefault();
+  const m=/^(?:Digit|Numpad)([1-3])$/.exec(e.code);if(m)pick(m[1]-1)});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('blur',()=>{keys={};ptr=null});
+/* ===== внешний баланс: balance.json рядом с файлом (или ?balance=url) ===== */
+function deepMerge(a,b){for(const k in b){if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object')deepMerge(a[k],b[k]);else a[k]=b[k]}}
+function applyBalance(j){for(const[n,o]of[['CFG',CFG],['ENEMIES',ENEMIES],['WEAPONS',WEAPONS],['PASSIVES',PASSIVES],['EVOS',EVOS]])if(j[n])deepMerge(o,j[n]);
+  for(const p of Object.values(PASSIVES))p.d=p.v.map(p.f);buildItems()}
+window.SVET={CFG,ENEMIES,WEAPONS,PASSIVES,EVOS,E,G,state:()=>S,pick,reset,update,applyBalance,setSeed:n=>{seedQ=n},
+  aim:(x,y)=>{ptr=(x||y)?{x:S.x+x*100,y:S.y+y*100}:null}};
+Promise.resolve().then(()=>fetch(new URLSearchParams(location.search).get('balance')||'balance.json')).then(r=>r.ok?r.json():null)
+  .then(j=>{if(j)applyBalance(j)}).catch(()=>{}).finally(()=>{reset();requestAnimationFrame(loop)});
+</script></body></html>

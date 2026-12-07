@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Светлячок — прототип</title>
+<style>
+:root{--bg:#f3f1ea;--fg:#1d1d1b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14151a;--fg:#e8e6df}}
+:root[data-theme="dark"]{--bg:#14151a;--fg:#e8e6df}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+canvas{background:#0b0c12;max-width:100%;height:auto;touch-action:none;border-radius:8px;margin-top:8px}
+p{margin:8px 12px;font-size:14px;text-align:center}
+</style></head><body>
+<canvas id="c" width="800" height="500"></canvas>
+<p>WASD / стрелки или касание — движение. Стрельба автоматическая. Выживи 120 секунд. Все числа баланса — в объекте CFG.</p>
+<script>
+// ===== CFG: единая таблица баланса для всей команды =====
+const CFG={
+  playerHp:100, playerSpeed:150, fireRate:0.6, damage:10, bulletSpeed:380, pickupRadius:50,
+  enemyHp:20, enemySpeed:55, enemyDamage:10, spawnEvery:0.9, spawnRamp:0.985,
+  xpPerGem:5, xpToLevel:20, xpLevelGrowth:1.35, winTime:120
+};
+const cv=document.getElementById('c'),g=cv.getContext('2d'),W=cv.width,H=cv.height;
+let S,keys={},ptr=null,last=0;
+function reset(){S={t:0,hp:CFG.playerHp,x:W/2,y:H/2,fr:CFG.fireRate,dmg:CFG.damage,spd:CFG.playerSpeed,pr:CFG.pickupRadius,
+  xp:0,need:CFG.xpToLevel,lvl:1,en:[],bl:[],gm:[],cd:0,sp:0,spi:CFG.spawnEvery,state:'play',choices:[]};}
+const UPG=[
+ {n:'Яркий свет: урон +30%',f:s=>s.dmg*=1.3},
+ {n:'Быстрые крылья: скорость +15%',f:s=>s.spd*=1.15},
+ {n:'Частый огонь: темп +20%',f:s=>s.fr*=0.8},
+ {n:'Магнит: радиус сбора +40%',f:s=>s.pr*=1.4},
+ {n:'Лечение: +30 HP',f:s=>s.hp=Math.min(CFG.playerHp,s.hp+30)}];
+function levelUp(){S.lvl++;S.xp-=S.need;S.need=Math.round(S.need*CFG.xpLevelGrowth);
+  S.choices=[...UPG].sort(()=>Math.random()-.5).slice(0,3);S.state='pick';}
+function spawn(){const a=Math.random()*6.283,r=Math.max(W,H)*.6;
+  S.en.push({x:S.x+Math.cos(a)*r,y:S.y+Math.sin(a)*r,hp:CFG.enemyHp+S.t/10});}
+function update(d){
+  if(S.state!=='play')return;
+  S.t+=d;
+  let dx=(keys.d||keys.ArrowRight?1:0)-(keys.a||keys.ArrowLeft?1:0),dy=(keys.s||keys.ArrowDown?1:0)-(keys.w||keys.ArrowUp?1:0);
+  if(ptr){dx=ptr.x-S.x;dy=ptr.y-S.y;if(Math.hypot(dx,dy)<8)dx=dy=0;}
+  const m=Math.hypot(dx,dy)||1;
+  S.x=Math.max(10,Math.min(W-10,S.x+dx/m*S.spd*d*(dx||dy?1:0)));
+  S.y=Math.max(10,Math.min(H-10,S.y+dy/m*S.spd*d*(dx||dy?1:0)));
+  S.sp+=d;if(S.sp>S.spi){S.sp=0;S.spi*=CFG.spawnRamp;spawn();}
+  S.cd-=d;
+  if(S.cd<=0&&S.en.length){let b=null,bd=1e9;
+    for(const e of S.en){const q=Math.hypot(e.x-S.x,e.y-S.y);if(q<bd){bd=q;b=e;}}
+    const a=Math.atan2(b.y-S.y,b.x-S.x);
+    S.bl.push({x:S.x,y:S.y,vx:Math.cos(a)*CFG.bulletSpeed,vy:Math.sin(a)*CFG.bulletSpeed,life:1.2});S.cd=S.fr;}
+  for(const b of S.bl){b.x+=b.vx*d;b.y+=b.vy*d;b.life-=d;
+    for(const e of S.en)if(e.hp>0&&Math.hypot(e.x-b.x,e.y-b.y)<12){e.hp-=S.dmg;b.life=0;
+      if(e.hp<=0)S.gm.push({x:e.x,y:e.y});break;}}
+  S.bl=S.bl.filter(b=>b.life>0);
+  for(const e of S.en){const a=Math.atan2(S.y-e.y,S.x-e.x);e.x+=Math.cos(a)*CFG.enemySpeed*d;e.y+=Math.sin(a)*CFG.enemySpeed*d;
+    if(e.hp>0&&Math.hypot(e.x-S.x,e.y-S.y)<14)S.hp-=CFG.enemyDamage*d*2;}
+  S.en=S.en.filter(e=>e.hp>0);
+  S.gm=S.gm.filter(m=>{const q=Math.hypot(m.x-S.x,m.y-S.y);
+    if(q<S.pr){m.x+=(S.x-m.x)/q*260*d;m.y+=(S.y-m.y)/q*260*d;}
+    if(q<10){S.xp+=CFG.xpPerGem;return false;}return true;});
+  if(S.xp>=S.need)levelUp();
+  if(S.hp<=0)S.state='lose';else if(S.t>=CFG.winTime)S.state='win';
+}
+function draw(){
+  g.clearRect(0,0,W,H);
+  const gr=g.createRadialGradient(S.x,S.y,10,S.x,S.y,200);gr.addColorStop(0,'rgba(255,220,120,.25)');gr.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=gr;g.fillRect(0,0,W,H);
+  g.fillStyle='#6fe3ff';for(const m of S.gm){g.fillRect(m.x-3,m.y-3,6,6);}
+  g.fillStyle='#ffd966';for(const b of S.bl){g.beginPath();g.arc(b.x,b.y,4,0,7);g.fill();}
+  g.fillStyle='#c0506a';for(const e of S.en){g.beginPath();g.arc(e.x,e.y,10,0,7);g.fill();}
+  g.fillStyle='#fff3b0';g.beginPath();g.arc(S.x,S.y,8,0,7);g.fill();
+  g.fillStyle='#333';g.fillRect(10,10,200,10);g.fillStyle='#e0525e';g.fillRect(10,10,200*Math.max(0,S.hp)/CFG.playerHp,10);
+  g.fillStyle='#333';g.fillRect(10,24,200,6);g.fillStyle='#6fe3ff';g.fillRect(10,24,200*S.xp/S.need,6);
+  g.fillStyle='#fff';g.font='14px system-ui';g.fillText('Ур. '+S.lvl+'   Время: '+Math.floor(S.t)+' / '+CFG.winTime,10,48);
+  if(S.state!=='play'){g.fillStyle='rgba(0,0,0,.7)';g.fillRect(0,0,W,H);g.fillStyle='#fff';g.textAlign='center';g.font='22px system-ui';
+    if(S.state==='pick'){g.fillText('Уровень! Выбери улучшение',W/2,140);
+      S.choices.forEach((c,i)=>{g.fillStyle='#2a2d3a';g.fillRect(W/2-180,170+i*70,360,56);g.fillStyle='#fff';g.font='16px system-ui';g.fillText(c.n,W/2,204+i*70);});}
+    else{g.fillText(S.state==='win'?'Победа! Рассвет наступил.':'Свет погас.',W/2,230);g.font='16px system-ui';g.fillText('Нажми, чтобы начать заново',W/2,265);}
+    g.textAlign='left';}
+}
+function loop(ts){const d=Math.min(.05,(ts-last)/1000||0);last=ts;update(d);draw();requestAnimationFrame(loop);}
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
+cv.addEventListener('pointerdown',e=>{const p=pos(e);
+  if(S.state==='pick'){S.choices.forEach((c,i)=>{if(p.x>W/2-180&&p.x<W/2+180&&p.y>170+i*70&&p.y<226+i*70){c.f(S);S.state='play';}});return;}
+  if(S.state!=='play'){reset();return;}
+  ptr=p;});
+cv.addEventListener('pointermove',e=>{if(ptr)ptr=pos(e);});
+addEventListener('pointerup',()=>ptr=null);
+addEventListener('keydown',e=>keys[e.key]=true);addEventListener('keyup',e=>keys[e.key]=false);
+reset();requestAnimationFrame(loop);
+</script></body></html>
